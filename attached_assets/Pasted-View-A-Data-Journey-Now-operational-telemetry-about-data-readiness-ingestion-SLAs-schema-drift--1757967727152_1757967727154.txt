@@ -1,0 +1,290 @@
+View A — Data Journey Now: operational telemetry about data readiness (ingestion SLAs, schema drift, linkage queues, mart refresh ETA), by source and area.
+
+View B — Population Signals: small-area public-health indicators (e.g., HIV testing coverage, VL suppression, TB notifications) that refresh multiple times per day and are safe to share.
+
+No code below—just the workflow, tools, configurations, and step-by-step plan to get a credible prototype running.
+
+1) Purpose, audience, and success criteria
+Objectives
+
+Shrink time-to-researcher by making bottlenecks obvious and actionable.
+
+Provide safe transparency with small-area indicators that refresh often, without exposing individuals.
+
+Who uses this
+
+Data operations leads: fix late drops, clear linkage queues, schedule mart refreshes.
+
+Program managers / partners: see up-to-date coverage/suppression patterns at a glance.
+
+Researchers: track next dataset ETA, snapshot IDs, and what changed since the last cut.
+
+Prototype success criteria
+
+3–6 updates/day across both views using micro-batches.
+
+Action cards ranked by days of ETA saved.
+
+Small-area indicators rendered with automatic small-cell suppression; DP can be toggled on/off per metric for demos.
+
+A single status board showing next snapshot ID, cut time, ETA ± confidence band.
+
+2) High-level architecture (prototype)
+[Data Feeds: micro-batches 3–6×/day]
+  Clinics (TIER.net) | NHLS Labs | Hospital ADT/EPR | Field telemetry
+        │   (CSV/JSON; synthetic or approved aggregates)
+        ▼
+[Landing & Staging]
+  Object store + schema validator + DQ checks (pass/soft-fail/hard-fail)
+        ▼
+[Operational Store (PostgreSQL + PostGIS)]
+  - Event log (file_landed, schema_validated, dq_scored, linkage_stats, mart_status)
+  - Area×time aggregates for indicators (NO row-level/PII)
+        ▼
+[Indicator & ETA Engine]
+  - Data Journey metrics  (SLA, drift, %linked, queue age, mart readiness)
+  - Population Signals    (coverage, suppression, TB notifications, etc.)
+  - ETA nowcast for “next researcher dataset”
+        ▼
+[Privacy Layer]
+  - Small-cell suppression (+ secondary suppression)
+  - Optional Differential Privacy (DP) for frequently refreshed tiles
+  - “Privacy budget” meter (per metric)
+        ▼
+[APIs & Caching]
+  JSON for KPIs/action cards/ETA | Vector tiles for maps | 1–5 min cache
+        ▼
+[Dashboards]
+  View A: Data Journey Now (internal)
+  View B: Population Signals (partner/public)
+  Researcher Status Board (internal)
+
+3) Data scope and contracts (prototype-ready)
+
+Use one geography for v1 (either wards or a single H3 resolution) and one time bucket per metric (weekly for Population Signals; hourly/daily for ops).
+
+Feeds (micro-batches)
+
+Each feed ships a small, stable schema; include source_batch_id for provenance.
+
+Clinic program feed (by clinic × period)
+period_start, period_end, clinic_id, visits_count, new_art_count, expected_drop_time, actual_drop_time, schema_valid (bool), dq_softfails (int)
+
+Lab VL feed (by clinic or routing hub × period)
+period_start, period_end, site_id, vl_results_count, vl_suppressed_pct, expected_drop_time, actual_drop_time, schema_valid, dq_softfails
+
+Hospital admissions (by hospital × period)
+period_start, period_end, admissions_count, hiv_tb_related_pct
+
+Field telemetry (by area × day)
+date, area_id, visits_completed_count
+
+Linkage telemetry (by source × period)
+rows_arrived, rows_autolinked, ambiguous_pairs_count, clerical_queue_size, clerical_queue_median_age_hours
+
+Mart build log (per product)
+last_build_time, rows_added_since_build, build_type (“incremental”|“full”), build_duration_min
+
+For the prototype you can generate synthetic series matching plausible volumes and rhythms.
+
+4) Metrics & indicators (clear formulas)
+A. Data Journey Now (ops)
+
+Ingestion SLA: on-time %, mean delay (per source/facility), last success, next expected.
+
+Schema drift & DQ: % pass / soft-fail / hard-fail; top failing fields.
+
+Linkage status: % auto-linked, % ambiguous, median clerical queue age.
+
+Mart readiness (MRS 0–100): 60% rows_added_since_build vs threshold + 20% critical_sources_green + 20% no hard-fails.
+
+ETA to dataset: baseline cadence − f(MRS, predicted arrivals, predicted clerical clearance). Display ETA ± CI from recent forecast residuals.
+
+B. Population Signals (public-facing)
+
+HIV testing coverage (weekly): unique tested / eligible population (rolling estimate).
+
+VL suppression (monthly): latest VL <1000 in last 12 months / eligible on ART with VL due.
+
+TB notifications (weekly): confirmed TB cases; rate per 100k using an area denominator.
+
+Publish a one-pager with each indicator’s logic, caveats, and version tag (e.g., “Definition v1.2”).
+
+5) Privacy-preserving release (toggleable in prototype)
+
+Even if we start with synthetic data, design the release path now so the demo is believable.
+
+Small-cell suppression
+
+Primary rule: suppress area×time cells with count < 10 (tuneable).
+
+Secondary suppression: additionally suppress enough companion cells so totals cannot reveal the suppressed cell by subtraction.
+
+Label suppressed cells in tooltips and legends.
+
+Differential Privacy (optional, per metric)
+
+Noise target: add discrete Laplace/Geometric noise to counts on weekly buckets; recompute rates post-noise.
+
+Budget management: set ε per indicator per week (e.g., ε=0.5), track composition, and show a privacy budget meter badge on the card/tile.
+
+UI nudges: tooltips explain that tiny fluctuations are expected and do not change decisions.
+
+For the prototype, keep DP off by default and show a toggle to illustrate the concept.
+
+6) Tooling choices (lean, pragmatic)
+
+Object store: MinIO or S3-compatible (landing by source/period with checksums).
+
+Relational + spatial store: PostgreSQL 14+ with PostGIS; TimescaleDB extension optional for time-series convenience.
+
+Orchestrator: Airflow or Dagster (simple DAGs for ingest → validate → aggregate → indicators → ETA).
+
+Transformation layer (optional but helpful): dbt for versioned indicator SQL; keeps definitions auditable.
+
+Vector tiles: Tippecanoe (static) or a lightweight tiler to serve ward/H3 polygons with attributes by time-slice.
+
+API: Slim JSON endpoints for KPIs, action cards, ETA; CDN-cache vector tiles with short TTL (1–5 min).
+
+Front-end:
+
+Map/tiles: MapLibre GL for choropleths; small charts via Apache ECharts/Recharts.
+
+Dashboard shell: Lightweight React app or Superset for fast tabular views + a custom map page.
+
+Observability: Basic logs + a status page showing last feed time, last index refresh, tile build time.
+
+All of this can run on one mid-range VM for the prototype.
+
+7) Action cards (turn signals into decisions)
+
+Each card contains:
+
+Action (e.g., “Validate schema at Clinic 05” / “Clerical-first 20 pairs” / “Run incremental cascade mart”).
+
+Why now (driver metrics: “DFI low; missed drop 36h; soft-fails spiked”).
+
+Impact (expected ETA −1.2 days, +N rows unlocked, confidence).
+
+Effort & owner (S/M/L; data engineer, clinic liaison, linkage reviewers).
+
+Link to runbook (“how to validate schema”, “clerical surge checklist”).
+
+Ranking heuristic: prioritize by days of ETA saved per unit effort, with tie-breakers on risk and confidence.
+
+8) Interfaces (what to actually build)
+View A — Data Journey Now (internal)
+
+KPI strip: on-time %, median clerical age, mart readiness, ETA.
+
+Source table: clinics/labs/hospital rows with SLA status, drift %, DQ flags.
+
+Linkage panel: % auto-linked, ambiguous count, queue age trend.
+
+Action cards: sortable by impact; filter by owner/effort; one-click to reveal evidence.
+
+Sparkline trends: last 14 days per metric; “last updated” stamps.
+
+View B — Population Signals (partner/public)
+
+Choropleth map: weekly tiles; choose indicator (coverage/suppression/TB).
+
+Time slider: animate last 8–12 weeks; suppressed cells greyed with tooltip.
+
+Definition/version box: “Indicator v1.2; updated today 14:05.”
+
+(Optional) DP badge: shows ε when DP is on, with a short explainer.
+
+Researcher Status Board (internal)
+
+Next snapshot ID, cut time, ETA ± band.
+
+Changelog of late arrivals handled via incremental refresh.
+
+Links to documentation and data dictionary.
+
+9) Step-by-step build plan (8–10 weeks)
+
+Weeks 1–2 — Foundations
+
+Fix geography (wards or H3) and three indicators for v1.
+
+Stand up object store + validator; define micro-batch schemas & SLAs.
+
+Seed with synthetic aggregates (3–6 months) for all feeds.
+
+Weeks 3–4 — Ops engine
+4) Implement landing → validation outcomes; compute SLA, drift, linkage %, queue age.
+5) Compute Mart Readiness Score and a first ETA model (simple ETS/ARIMA or GBM).
+6) Draft runbooks for “validate schema”, “clerical surge”, “incremental refresh”.
+
+Weeks 5–6 — Dashboards v1
+7) Build Data Journey Now with KPI strip, source table, linkage panel, action cards.
+8) Produce weekly vector tiles for one Population Signal (e.g., VL suppression) with small-cell suppression.
+9) Add the Researcher Status Board with snapshot nomenclature and ETA ± band.
+
+Weeks 7–8 — Expand & polish
+10) Add second/third Population Signals; tune color ramps; add trend lines.
+11) (Optional) Enable DP on one metric with a visible privacy meter.
+12) Add alerting rules (late drop; queue age > 72h; MRS ≥ 80 but no build in 4h).
+
+Weeks 9–10 — Demo hardening
+13) Instrument refresh times and ETA error; optimize tile size/TTL.
+14) Finalize the indicator registry (versioned), legends, and footers.
+15) Rehearse a 5-minute story: “find bottleneck → apply action → ETA moves earlier.”
+
+10) Configurations and conventions (so the team moves fast)
+
+Bucket layout: s3://ahri-ops/{source}/year=YYYY/month=MM/day=DD/batch_id=...
+
+File naming: {source}_{YYYYMMDD}_{HHMM}_clinic=ID.csv.gz + JSON sidecar for schema/hash.
+
+Events table: events(event_time, event_type, source, area_id, batch_id, status, meta_json)
+
+Indicator registry: indicators(name, version, period, geography, formula_ref, sdc_rule, dp_enabled, epsilon)
+
+Tile versioning: include tile_version (timestamp or batch counter) in tile metadata for cache busting.
+
+UI stamp: every page shows Last updated: <UTC+local time> and Definition vX.Y.
+
+11) SLOs, acceptance tests, and measurement
+
+Source timeliness: ≥95% on-time drops (weekly); alert if <90% for any source/clinic.
+
+Linkage flow: <10% routed to clerical; median clerical age <72h.
+
+Mart freshness: 90th pct incremental build <2h.
+
+Signals freshness: ≥90% of tiles reflect data ≤24h old.
+
+ETA accuracy: median |forecast − actual| <1 day for the flagship data product.
+
+Acceptance tests (scripted with synthetic feeds):
+
+Late lab drop appears within 5 minutes and generates an action card.
+
+Spike in ambiguous pairs increases queue age and lowers MRS; a clerical-surge scenario improves ETA.
+
+Suppression hides cells with counts <10; totals remain consistent after secondary suppression.
+
+DP toggle introduces small, bounded changes; trends remain visually stable.
+
+12) Risk register (prototype) & mitigations
+
+Indicator drift: lock formulas in a versioned registry; display version badge on every view.
+
+Noisy/over-suppressed tiles: start with weekly, coarser geography; introduce DP gently after user testing.
+
+Ops fatigue: cap alerts; rank action cards by ETA impact; include “snooze” for planned outages.
+
+Performance hiccups: pre-tile polygons; cache tiles; throttle re-renders to data changes only.
+
+13) Handover artifacts (what stakeholders receive)
+
+Playbook (PDF): “How to read the dashboards,” action card meanings, and runbooks.
+
+Indicator dictionary (one-pager each): logic, caveats, version.
+
+Demo script (5 minutes): “find → act → ETA moves earlier.”
+
+Backlog: items required to go from prototype → production (e.g., authentication, audit logs, full DP service).

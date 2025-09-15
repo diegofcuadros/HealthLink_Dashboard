@@ -1,0 +1,176 @@
+1) What the dashboard must do (scope)
+A. “Data Journey Now” (operations view)
+
+A live control panel for data readiness—updated several times per day—showing, by source and area:
+
+Ingestion SLAs: on-time/late/missed file drops; last successful load; expected next drop.
+
+Schema drift & DQ: pass / soft-fail / hard-fail rates; top failing checks.
+
+Record linkage status: % auto-linked, % ambiguous awaiting clerical, median queue age.
+
+Mart readiness & ETA: whether each analytical mart is ready for incremental refresh; predicted time-to-researcher for the flagship data product.
+
+Why: It pinpoints the specific blockers that delay researcher-ready extracts and quantifies the payoff of clearing them.
+
+B. “Population Signals” (safe, outward-facing view)
+
+Small-area health indicators that refresh on the same cadence, such as:
+
+HIV testing coverage, viral load (VL) suppression, TB notifications/test positivity (pick 3–5 to start).
+
+Shown by ward or H3 hex and week/month, with automated disclosure control (see §4).
+
+Why: It gives partners and decision-makers actionable public metrics without exposing individuals.
+
+2) Data & indicator definitions (minimal but precise)
+
+Choose a single geography for v1 (e.g., wards or an H3 grid at one resolution) and a single time bucket (weekly). Lock provisional definitions:
+
+Testing coverage (weekly): numerator = unique people tested for HIV in week t; denominator = estimated eligible residents (rolling update).
+
+VL suppression (monthly): numerator = latest VL <1000 copies/mL in last 12 months; denominator = people on ART with a VL due in month t.
+
+TB notifications (weekly): confirmed TB cases notified; rate per 100k using population denominator.
+
+Keep a one-pager with each indicator’s data sources, logic, caveats, and a contact.
+
+3) System architecture (prototype)
+[Data Feeds]
+ TIER.net (clinics)   NHLS (labs)   Hospital (ADT/EPR)   Field ops telemetry
+        │ (CSV/JSON micro-batches, 3–6x/day; synthetic or real aggregates)
+        ▼
+[Landing & Staging]
+ Object store + schema validator + DQ checks (pass / soft-fail / hard-fail)
+        ▼
+[Operational Store]
+ Event log (file_landed, schema_validated, dq_scored, linkage_stats, mart_status)
+ Aggregates by area×time (no row-level PII)
+        ▼
+[Indicator Engine]
+ - Data Journey metrics (SLAs, drift, linkage %, queue age)
+ - Population Signals (coverage, suppression, TB)
+ - Mart readiness & ETA nowcast
+        ▼
+[Privacy Layer]
+ - Small-cell suppression (primary/secondary)
+ - Differential Privacy (noise for frequently refreshed tiles)
+ - “Privacy budget” tracker (per metric)
+        ▼
+[APIs & Cache]
+ JSON endpoints for cards/metrics; vector tiles for maps; 1–5 min cache
+        ▼
+[Dashboards]
+ View A: Operations console (“Data Journey Now”)
+ View B: Public/partner tiles (“Population Signals”)
+
+
+Update cadence: start with 3–6 runs/day, moving to hourly where feeds allow.
+
+4) Privacy-preserving release (v1 policy)
+
+Even though we can pilot with synthetic data, designing privacy early makes this credible.
+
+Small-cell suppression (automatic):
+
+Suppress area×time cells where count < 10 (or your risk threshold).
+
+Use secondary suppression so suppressed cells can’t be algebraically uncovered in row/column totals.
+
+This practice mirrors what national public-health dashboards have done for years (e.g., NCHS/CDC suppress 1–9 deaths in provisional mortality tables). 
+CDC
+
+Differential Privacy (DP) for frequently refreshed indicators:
+
+Add discrete Laplace/Geometric noise to counts, then recompute rates; publish weekly aggregates to reduce variance.
+
+Allocate a tiny privacy budget (ε) per indicator and period; track composition and display a “privacy budget meter” on the page.
+
+This approach follows publicly documented, large-scale deployments: Google’s COVID-19 mobility metrics used DP to safeguard users while preserving trends; the U.S. Census adopted DP for 2020 small-area statistics (different use case, but instructive for communication). 
+Census.gov
++3
+SSL
++3
+arXiv
++3
+
+Clear labeling: a badge on each tile—“Suppressed (<10)” or “DP-protected (ε=0.5 per week)”—with a one-click “What this means” explainer.
+
+If by “SSL+2PMC+2” you meant TLS (SSL) plus a two-person control for changing DP settings or releasing unsuppressed aggregates, that’s a good production safeguard; we can omit it in the prototype and add later.
+
+5) What you need to stand it up (components & configuration)
+Data contracts (per feed)
+
+Schema (names, types, required fields), SLA (e.g., drop by 12:00, 18:00), breaking vs tolerable changes.
+
+Minimal fields: period_start, period_end, area_id or facility_id, key counts, quality flags (completeness %, fail counts).
+
+Operational metrics
+
+Ingestion: on-time %, mean delay, last success time.
+
+Schema drift: % files with column drift; top failing fields.
+
+Linkage: % auto-linked, ambiguous count, median hours in queue.
+
+Mart readiness: new rows since last build; dependency green checks; predicted build time.
+
+Indicator engine
+
+A registry defining each indicator: inputs, time bucket, geography, formula, suppression rule, DP on/off, and visualization hints.
+
+A simple nowcast: ETA to next researcher dataset using last 4–8 weeks’ patterns of arrivals + linkage clearance (gradient boosted trees or even ETS/ARIMA suffice for v1).
+
+APIs & cache
+
+/ops/state?area=WARD_07 → SLAs, drift, linkage, MRS, ETA.
+
+/signals/tiles/{z}/{x}/{y} → vector tiles of area polygons with indicator attributes.
+
+Cache TTL 1–5 minutes; etag versioning keyed to the latest micro-batch ID.
+
+Front-end
+
+Map (wards or H3 grid), legends, filters (time, metric).
+
+Data Journey Now: KPI strip (on-time %, queue age, MRS), trend sparklines, ranked action cards (“validate schema at Clinic 05”, “clerical-first 20 pairs”).
+
+Population Signals: choropleth, trend selector, download of pre-aggregated CSV (mirrors what Google/Facebook provided publicly during COVID, but with health signals). 
+Future of Privacy Forum
++2
+Facebook
++2
+
+6) Build plan (8–10 weeks)
+
+Weeks 1–2 — Foundations
+
+Lock the three indicators and one geography (wards vs H3).
+
+Stand up object store + validator; create synthetic micro-batches for clinics/labs/hospital.
+
+Define the indicator registry; compute first weekly aggregates.
+
+Weeks 3–4 — Ops console
+
+Compute SLAs, drift, linkage %, mart readiness, ETA; render the Data Journey Now view with top action cards.
+
+Add simple alerts (late file, growing clerical queue, missed mart window).
+
+Weeks 5–6 — Population Signals
+
+Serve vector tiles with small-cell suppression; add the signals view with trends.
+
+(Optional v1) Enable DP on one indicator (weekly counts) and show the privacy meter.
+
+Weeks 7–8 — Polish & narrative
+
+Tighten formulas/scales; add quick filters (clinic, ward, last 7/28 days).
+
+Draft the one-pager for indicator definitions and the “How privacy works here” explainer.
+
+Weeks 9–10 — Demo readiness
+
+Script the 5-minute walkthrough; dry-run with ops leads.
+
+Collect baseline metrics: % on-time drops, median clerical age, time-to-researcher before vs after using the action cards.
