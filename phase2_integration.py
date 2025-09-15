@@ -78,9 +78,9 @@ class Phase2Dashboard:
             populations = {row.ward_id: row.population for _, row in wards_gdf.iterrows()}
             ward_ids = list(populations.keys())
             
-            # Generate 3 months of data
+            # Generate 5 months of data to ensure coverage for all time period selections
             end_date = datetime.now()
-            start_date = end_date - timedelta(weeks=12)
+            start_date = end_date - timedelta(weeks=20)
             
             # Generate health indicators
             health_data = self.health_generator.generate_all_indicators(

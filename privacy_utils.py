@@ -101,14 +101,14 @@ class SmallCellSuppression:
         """Apply primary suppression to small cells"""
         result = data.copy()
         
-        # Apply primary suppression
-        small_cells = result[count_column] < self.threshold
-        result.loc[small_cells, count_column] = -1  # Use -1 to indicate suppressed values
-        result.loc[small_cells, 'suppressed'] = True
-        
+        # Add suppressed column if it doesn't exist
         if 'suppressed' not in result.columns:
             result['suppressed'] = False
-            result.loc[small_cells, 'suppressed'] = True
+        
+        # Apply primary suppression
+        small_cells = result[count_column] < self.threshold
+        result.loc[small_cells, 'suppressed'] = True
+        # Keep original values but mark as suppressed - don't use -1 sentinel
         
         logger.info(f"Suppressed {small_cells.sum()} small cells (threshold: {self.threshold})")
         return result
@@ -134,7 +134,6 @@ class SmallCellSuppression:
                     non_suppressed = group_data[~group_data['suppressed']]
                     if len(non_suppressed) > 0:
                         min_idx = non_suppressed[count_column].idxmin()
-                        result.loc[min_idx, count_column] = -1
                         result.loc[min_idx, 'suppressed'] = True
                         logger.info(f"Applied secondary suppression in group {group_col}={group_val}")
         
