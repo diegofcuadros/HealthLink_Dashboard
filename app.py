@@ -578,6 +578,23 @@ def render_action_cards(data_generator):
 
 def main():
     """Main application"""
+    
+    # Dashboard mode selection
+    dashboard_mode = st.sidebar.selectbox(
+        "🔬 AHRI Dashboard Mode",
+        options=["Data Journey Now", "Population Signals", "Crisis Simulation"],
+        help="Switch between operational monitoring and public health indicators"
+    )
+    
+    if dashboard_mode == "Data Journey Now":
+        render_phase1_dashboard()
+    elif dashboard_mode == "Population Signals":
+        render_phase2_dashboard()
+    elif dashboard_mode == "Crisis Simulation":
+        render_crisis_dashboard()
+
+def render_phase1_dashboard():
+    """Render Phase 1 - Data Journey Now dashboard"""
     st.title("🔬 AHRI Data Journey Now - Phase 1")
     st.markdown("**Real-time operational dashboard for HIV/TB surveillance data pipeline monitoring**")
     
@@ -636,6 +653,66 @@ def main():
     if auto_refresh:
         time.sleep(300)  # 5 minutes
         st.rerun()
+
+def render_phase2_dashboard():
+    """Render Phase 2 - Population Signals dashboard"""
+    try:
+        from phase2_integration import Phase2Dashboard
+        
+        st.title("🌍 AHRI Population Signals - Phase 2")
+        st.markdown("**Privacy-protected population health indicators with geographic visualization**")
+        
+        # Initialize Phase 2 dashboard
+        if 'phase2_dashboard' not in st.session_state:
+            with st.spinner("Initializing privacy-protected health indicators..."):
+                st.session_state.phase2_dashboard = Phase2Dashboard()
+        
+        phase2_dashboard = st.session_state.phase2_dashboard
+        
+        # Render the population signals dashboard
+        phase2_dashboard.render_population_signals_dashboard()
+        
+        # Add refresh button
+        if st.sidebar.button("🔄 Refresh Health Data"):
+            # Clear cached data to force refresh
+            for key in ['health_indicators', 'protected_indicators']:
+                if key in st.session_state:
+                    del st.session_state[key]
+            # Regenerate health indicators
+            st.session_state.phase2_dashboard._generate_health_indicators()
+            st.rerun()
+        
+    except ImportError as e:
+        st.error(f"Failed to load Phase 2 components: {e}")
+        st.info("Phase 2 features are under development. Please use 'Data Journey Now' mode.")
+    except Exception as e:
+        st.error(f"Error in Phase 2 dashboard: {e}")
+        st.info("Please switch to 'Data Journey Now' mode or refresh the page.")
+
+def render_crisis_dashboard():
+    """Render Crisis Simulation dashboard"""
+    try:
+        from phase2_integration import Phase2Dashboard
+        
+        st.title("🚨 AHRI Crisis Simulation")
+        st.markdown("**Simulate health crises and monitor surveillance system response**")
+        
+        # Initialize Phase 2 dashboard if needed
+        if 'phase2_dashboard' not in st.session_state:
+            with st.spinner("Initializing crisis simulation..."):
+                st.session_state.phase2_dashboard = Phase2Dashboard()
+        
+        phase2_dashboard = st.session_state.phase2_dashboard
+        
+        # Render crisis simulation
+        phase2_dashboard.render_crisis_simulation()
+        
+    except ImportError as e:
+        st.error(f"Failed to load crisis simulation: {e}")
+        st.info("Crisis simulation requires Phase 2 components. Please use 'Data Journey Now' mode.")
+    except Exception as e:
+        st.error(f"Error in crisis simulation: {e}")
+        st.info("Please switch to 'Data Journey Now' mode or refresh the page.")
 
 if __name__ == "__main__":
     main()

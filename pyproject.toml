@@ -5,9 +5,16 @@ description = "Add your description here"
 requires-python = ">=3.11"
 dependencies = [
     "datetime>=5.5",
+    "folium>=0.20.0",
+    "geopandas>=1.1.1",
     "numpy>=2.3.3",
     "pandas>=2.3.2",
     "plotly>=6.3.0",
+    "psycopg2-binary>=2.9.10",
+    "pyproj>=3.7.2",
     "scikit-learn>=1.7.2",
+    "shapely>=2.1.1",
+    "sqlalchemy>=2.0.43",
+    "streamlit-folium>=0.25.1",
     "streamlit>=1.49.1",
 ]
